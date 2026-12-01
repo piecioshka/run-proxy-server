@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file. Dates are displayed in UTC.
 
+#### [v1.2.0](https://github.com/piecioshka/run-proxy-server/compare/v1.1.0...v1.2.0)
+
+> 1 December 2026
+
+- fix: keep target path, pass redirects through, respect Vary, add --help/--version [`7acc1ee`](https://github.com/piecioshka/run-proxy-server/commit/7acc1eecec829c0bdd21782fdc44b3045c9e5d98)
+- chore: unify auto-changelog setup across packages [`e198994`](https://github.com/piecioshka/run-proxy-server/commit/e198994fe0689051ee7ffc2d45b35d4449549d52)
+- chore: ignore whole tmp/ directory [`4797add`](https://github.com/piecioshka/run-proxy-server/commit/4797add7e721d08f6d13e0117844b6d0597486f5)
+- chore: move auto-changelog to the postversion hook [`48b6f3d`](https://github.com/piecioshka/run-proxy-server/commit/48b6f3d684b17fc63e5e02dc305c9124f3a3ad8d)
+- chore: drop redundant tmp/* ignore rule [`4d8f06b`](https://github.com/piecioshka/run-proxy-server/commit/4d8f06b9cf33e479ee81e44807c107748e973606)
+
 #### [v1.1.0](https://github.com/piecioshka/run-proxy-server/compare/v1.0.1...v1.1.0)
 
 > 28 August 2026
