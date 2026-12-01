@@ -19,12 +19,54 @@ const HOP_BY_HOP = new Set([
 ]);
 
 /**
- * Build the absolute upstream URL for an incoming request.
+ * Path of the target URL without a trailing slash, so that both
+ * `http://host/base` and `http://host/base/` map `/a` to `/base/a`.
+ * @returns {string}
+ */
+function basePath() {
+  return URL ? URL.pathname.replace(/\/+$/, "") : "";
+}
+
+/**
+ * Build the absolute upstream URL for an incoming request: the target origin,
+ * the target path, then the request path and query.
  * @param {import("http").IncomingMessage} req
  * @returns {string}
  */
 function upstreamUrl(req) {
-  return `${PROTOCOL}://${HOST}${req.url}`;
+  return `${PROTOCOL}://${HOST}${basePath()}${req.url}`;
+}
+
+/**
+ * Map a redirect target back onto the proxy. A Location on the target origin
+ * and under the target path becomes a path-absolute reference on the proxy
+ * (resolved by the client against the proxy address it used); anything else
+ * (another origin, or a path outside the target path) is left as it is,
+ * because the proxy cannot serve it.
+ * @param {string} location Location header from the upstream response
+ * @param {string} requestUrl Absolute upstream URL the response came from
+ * @returns {string}
+ */
+function rewriteLocation(location, requestUrl) {
+  let resolved;
+  try {
+    resolved = new globalThis.URL(location, requestUrl);
+  } catch {
+    return location;
+  }
+
+  if (resolved.origin !== `${PROTOCOL}://${HOST}`) {
+    return location;
+  }
+
+  const prefix = basePath();
+  const { pathname } = resolved;
+  if (prefix && pathname !== prefix && !pathname.startsWith(`${prefix}/`)) {
+    return location;
+  }
+
+  const proxyPath = pathname.slice(prefix.length) || "/";
+  return `${proxyPath}${resolved.search}${resolved.hash}`;
 }
 
 /**
@@ -64,6 +106,9 @@ async function proxy(req) {
     method: req.method,
     headers: requestHeaders,
     body,
+    // Hand redirects to the client: following them here would serve (and
+    // cache) the redirect target under the original URL.
+    redirect: "manual",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 }
@@ -71,5 +116,6 @@ async function proxy(req) {
 module.exports = {
   proxy,
   upstreamUrl,
+  rewriteLocation,
   HOP_BY_HOP,
 };

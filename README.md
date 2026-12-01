@@ -85,13 +85,15 @@ openssl req -x509 -newkey rsa:2048 -keyout ~/.config/run-proxy-server/certs/key.
 
 | Argument/Option | Required | Default | Description |
 | --- | --- | --- | --- |
-| `URL` | yes | - | Target URL to proxy requests to |
-| `--host` | no | `localhost` | Interface to listen on (`0.0.0.0` exposes the proxy to the network) |
+| `URL` | yes | - | Target URL to proxy requests to; its path is kept as a base (`http://host/base` maps `/a` to `/base/a`) |
+| `--host` | no | `127.0.0.1` | Interface to listen on (`0.0.0.0` exposes the proxy to the network) |
 | `--port` | no | `8000` | Port for the local proxy server |
 | `--denylist` | no | - | Comma-separated URL patterns to exclude from cache |
 | `--no-cache` | no | `false` | Disable cache reads and writes for this process |
 | `--clear-cache` | no | `false` | Remove all cached responses and exit |
 | `--setup-https` | no | `false` | Generate local HTTPS certificates and exit |
+| `-h`, `--help` | no | - | Show usage and exit |
+| `-v`, `--version` | no | - | Show the installed version and exit |
 
 ## Examples
 
@@ -105,6 +107,17 @@ curl http://localhost:8000/users/octocat
 
 # Second request - served from cache (no network call)
 curl http://localhost:8000/users/octocat
+```
+
+### Proxy a sub-path of the target
+
+The path of the target URL is a base for every request, with or without a trailing slash:
+
+```bash
+run-proxy-server https://example.com/docs --port 8000
+
+# Fetches https://example.com/docs/guide?page=2
+curl "http://localhost:8000/guide?page=2"
 ```
 
 ### Exclude dynamic endpoints from cache
@@ -161,6 +174,8 @@ Responses live in `$XDG_CACHE_HOME/run-proxy-server`, falling back to `~/.cache/
 - **Subsequent requests**: served directly from the cache
 - **Only `GET`**: `HEAD`, `POST` and other methods always go upstream and are never stored
 - **Never stored**: responses with `Set-Cookie` or `Cache-Control: private` / `no-store`, responses to requests carrying `Authorization`, and 5xx errors
+- **Redirects**: 3xx responses are passed to the client, not followed, and never cached. A `Location` on the target origin under the target path is rewritten to a path on the proxy (`https://example.com/docs/new` becomes `/new` for target `https://example.com/docs`); any other `Location` is passed unchanged
+- **`Vary`**: each combination of the request headers named in `Vary` gets its own entry; `Vary: *` is never cached, and `Accept-Encoding` is ignored because the proxy always serves a decoded body
 - **Denylisted URLs**: always fetched fresh, never cached
 - **`--no-cache` mode**: cache is fully disabled (no reads and no writes)
 - **Expiry**: entries are valid for 365 days; set `CACHE_TTL_HOURS` to change the window, or `0` to keep them forever
@@ -196,7 +211,7 @@ npm run dev -- https://example.com --port 8000
 npm test
 ```
 
-Tests cover cache operations, denylist pattern matching, request handling (cache rules, hop-by-hop headers, binary bodies, 502/504 mapping) and certificate lookup across Node.js 20, 22, and 24.
+Tests cover cache operations, denylist pattern matching, request handling (cache rules, hop-by-hop headers, binary bodies, 502/504 mapping), target paths, redirects and `Vary` against a local origin, CLI flags and certificate lookup across Node.js 20, 22, and 24.
 
 Format and lint before committing:
 

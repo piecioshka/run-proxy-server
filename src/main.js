@@ -9,7 +9,7 @@ const {
   isUrlDenylisted,
 } = require("./config");
 const { createServer } = require("./createServer");
-const { proxy, upstreamUrl, HOP_BY_HOP } = require("./proxy");
+const { proxy, upstreamUrl, rewriteLocation, HOP_BY_HOP } = require("./proxy");
 const { getCached, saveToCache, clearCache } = require("./cache");
 const { setupHttps } = require("./setupHttps");
 
@@ -76,7 +76,15 @@ function isRequestCacheable(req, url) {
  * @returns {boolean}
  */
 function isResponseCacheable(response, headers) {
-  if (response.status >= 500) {
+  // Server errors are transient; redirects are handed to the client as they
+  // are and must not be replayed from cache once the origin moves on.
+  if (
+    response.status >= 500 ||
+    (response.status >= 300 && response.status < 400)
+  ) {
+    return false;
+  }
+  if (varyNames(headers) === null) {
     return false;
   }
   if (headers["set-cookie"] !== undefined) {
@@ -86,13 +94,94 @@ function isResponseCacheable(response, headers) {
   return !/\b(no-store|private)\b/.test(cacheControl);
 }
 
+// The proxy always hands out a decoded body (fetch decompresses it and
+// content-encoding is stripped), so variants that differ only in
+// Accept-Encoding are byte-identical and share one cache entry.
+const VARY_IGNORED = new Set(["accept-encoding"]);
+
+/**
+ * Request header names a response varies on, lowercased and sorted, or null
+ * for `Vary: *` (the response cannot be matched to any later request).
+ * @param {Record<string, string>} headers response headers
+ * @returns {string[] | null}
+ */
+function varyNames(headers) {
+  const names = (headers.vary ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (names.includes("*")) {
+    return null;
+  }
+
+  return [...new Set(names)].filter((name) => !VARY_IGNORED.has(name)).sort();
+}
+
+/**
+ * Cache key of one variant of a URL: the URL plus the values of the request
+ * headers the response varies on. Without Vary it is the URL itself.
+ * @param {string} url
+ * @param {string[]} names
+ * @param {import("http").IncomingHttpHeaders} requestHeaders
+ * @returns {string}
+ */
+function variantKey(url, names, requestHeaders) {
+  if (names.length === 0) {
+    return url;
+  }
+  const values = names.map((name) => {
+    const value = requestHeaders[name];
+    return `${name}=${Array.isArray(value) ? value.join(", ") : (value ?? "")}`;
+  });
+  return `${url}\nvary:${values.join("\n")}`;
+}
+
+/**
+ * Look up a cached response for a request. The entry stored under the plain
+ * URL tells whether the URL varies; if it does, the matching variant is
+ * looked up under its own key.
+ * @param {string} url
+ * @param {import("http").IncomingMessage} req
+ */
+function lookupCache(url, req) {
+  const cached = getCached(url);
+  if (!cached) {
+    return null;
+  }
+  const names = varyNames(cached.headers ?? {});
+  if (names === null) {
+    return null;
+  }
+  return names.length === 0
+    ? cached
+    : getCached(variantKey(url, names, req.headers));
+}
+
+/**
+ * Store a response. A varying response goes under its variant key and also
+ * under the plain URL, which keeps the Vary header for later lookups.
+ * @param {string} url
+ * @param {import("http").IncomingMessage} req
+ * @param {string | Buffer} body
+ * @param {Record<string, string>} headers
+ * @param {number} status
+ */
+function storeInCache(url, req, body, headers, status) {
+  const names = varyNames(headers) ?? [];
+  saveToCache(url, body, headers, status);
+  if (names.length > 0) {
+    saveToCache(variantKey(url, names, req.headers), body, headers, status);
+  }
+}
+
 async function handleRequest(req, res) {
   const url = upstreamUrl(req);
   try {
     const cacheable = isRequestCacheable(req, url);
 
     if (cacheable) {
-      const cached = getCached(url);
+      const cached = lookupCache(url, req);
       if (cached) {
         console.debug(url, "- CACHED");
         res.writeHead(cached.status, cached.headers).end(cached.body);
@@ -117,9 +206,12 @@ async function handleRequest(req, res) {
       delete newHeaders[name];
     }
     newHeaders["content-length"] = String(size);
+    if (newHeaders.location) {
+      newHeaders.location = rewriteLocation(newHeaders.location, url);
+    }
 
     if (cacheable && isResponseCacheable(response, newHeaders)) {
-      saveToCache(url, body, newHeaders, response.status);
+      storeInCache(url, req, body, newHeaders, response.status);
     }
 
     res.writeHead(response.status, newHeaders).end(body);

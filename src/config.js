@@ -1,6 +1,9 @@
 const process = require("node:process");
 const parseArgs = require("minimist");
-const argv = parseArgs(process.argv.slice(2));
+const argv = parseArgs(process.argv.slice(2), {
+  boolean: ["help", "version"],
+  alias: { h: "help", v: "version" },
+});
 
 const DEFAULT_PORT = 8000;
 // Bind to loopback only: a caching proxy replays whatever it fetched to any
@@ -11,15 +14,16 @@ const IS_CLEAR_CACHE = Boolean(argv["clear-cache"]);
 const IS_CACHE_ENABLED = argv.cache !== false && !argv["no-cache"];
 const urlArg = argv._[0] ?? argv.url;
 
-if (!IS_SETUP_HTTPS && !IS_CLEAR_CACHE && !urlArg) {
+function printUsage() {
   console.log(
     [
       "run-proxy-server",
       "",
       `Usage: run-proxy-server URL [--host ${DEFAULT_HOST}] [--port ${DEFAULT_PORT}] [--denylist PATTERNS] [--no-cache] [--clear-cache] [--setup-https]`,
+      "       run-proxy-server --help | --version",
       "",
       "Arguments:",
-      "  URL                     Target URL to proxy (for example https://example.com)",
+      "  URL                     Target URL to proxy (for example https://example.com or http://host/base)",
       "",
       "Options:",
       `  --host NAME             Interface to listen on (default: ${DEFAULT_HOST})`,
@@ -28,6 +32,8 @@ if (!IS_SETUP_HTTPS && !IS_CLEAR_CACHE && !urlArg) {
       "  --no-cache              Disable cache reads and writes during this run",
       "  --clear-cache           Remove all cached responses, then exit",
       "  --setup-https           Generate key.pem and cert.pem in $XDG_CONFIG_HOME/run-proxy-server/certs, then exit",
+      "  -h, --help              Show this help, then exit",
+      "  -v, --version           Show the version, then exit",
       "",
       "Environment:",
       "  XDG_CACHE_HOME           Base directory for cache files (default: ~/.cache)",
@@ -46,6 +52,20 @@ if (!IS_SETUP_HTTPS && !IS_CLEAR_CACHE && !urlArg) {
       "  run-proxy-server --setup-https",
     ].join("\n"),
   );
+}
+
+if (argv.help) {
+  printUsage();
+  process.exit(0);
+}
+
+if (argv.version) {
+  console.log(require("../package.json").version);
+  process.exit(0);
+}
+
+if (!IS_SETUP_HTTPS && !IS_CLEAR_CACHE && !urlArg) {
+  printUsage();
   process.exit(1);
 }
 
