@@ -71,6 +71,7 @@ const createServer = (protocol) => {
 
 module.exports = {
   createServer,
+  getMissingHttpsFiles,
   CERTS_DIR,
   CERT_KEY_PATH,
   CERT_PATH,

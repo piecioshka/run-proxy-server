@@ -1,7 +1,8 @@
 const process = require("node:process");
 const parseArgs = require("minimist");
 const argv = parseArgs(process.argv.slice(2), {
-  boolean: ["help", "version"],
+  boolean: ["help", "version", "https"],
+  string: ["port", "host"],
   alias: { h: "help", v: "version" },
 });
 
@@ -12,6 +13,9 @@ const DEFAULT_HOST = "127.0.0.1";
 const IS_SETUP_HTTPS = Boolean(argv["setup-https"]);
 const IS_CLEAR_CACHE = Boolean(argv["clear-cache"]);
 const IS_CACHE_ENABLED = argv.cache !== false && !argv["no-cache"];
+// The local listener speaks HTTP unless HTTPS is requested explicitly; the
+// target protocol only decides how the proxy talks to the upstream.
+const IS_HTTPS = Boolean(argv.https);
 const urlArg = argv._[0] ?? argv.url;
 
 function printUsage() {
@@ -19,7 +23,8 @@ function printUsage() {
     [
       "run-proxy-server",
       "",
-      `Usage: run-proxy-server URL [--host ${DEFAULT_HOST}] [--port ${DEFAULT_PORT}] [--denylist PATTERNS] [--no-cache] [--clear-cache] [--setup-https]`,
+      `Usage: run-proxy-server URL [--host ${DEFAULT_HOST}] [--port ${DEFAULT_PORT}] [--https] [--denylist PATTERNS] [--no-cache]`,
+      "       run-proxy-server --clear-cache | --setup-https",
       "       run-proxy-server --help | --version",
       "",
       "Arguments:",
@@ -27,7 +32,8 @@ function printUsage() {
       "",
       "Options:",
       `  --host NAME             Interface to listen on (default: ${DEFAULT_HOST})`,
-      `  --port NUMBER           Local proxy port (default: ${DEFAULT_PORT})`,
+      `  --port NUMBER           Local proxy port, 1-65535 (default: ${DEFAULT_PORT})`,
+      "  --https                 Serve the proxy over HTTPS (needs --setup-https once); default is HTTP",
       "  --denylist PATTERNS     Comma-separated URL patterns excluded from cache",
       "  --no-cache              Disable cache reads and writes during this run",
       "  --clear-cache           Remove all cached responses, then exit",
@@ -45,7 +51,7 @@ function printUsage() {
       "Examples:",
       "  run-proxy-server https://example.com --port 8000",
       "  run-proxy-server https://example.com --host 0.0.0.0 --port 8000",
-      "  run-proxy-server https://api.github.com --port 8443",
+      "  run-proxy-server https://api.github.com --port 8443 --https",
       '  run-proxy-server https://example.com --denylist "*/api/*,*.json"',
       "  run-proxy-server https://example.com --no-cache",
       "  run-proxy-server --clear-cache",
@@ -69,7 +75,80 @@ if (!IS_SETUP_HTTPS && !IS_CLEAR_CACHE && !urlArg) {
   process.exit(1);
 }
 
-const url = urlArg ? new URL(urlArg) : null;
+/**
+ * Report a usage error on one line and exit, without a stack trace.
+ * @param {string} message
+ */
+function fail(message) {
+  process.stderr.write(
+    `run-proxy-server: ${message}. Run "run-proxy-server --help" for usage.\n`,
+  );
+  process.exit(1);
+}
+
+/** The last value of an option given more than once. */
+function lastValue(value) {
+  return Array.isArray(value) ? value[value.length - 1] : value;
+}
+
+/**
+ * @param {unknown} value raw --port value
+ * @returns {number}
+ */
+function parsePort(value) {
+  if (value === undefined) {
+    return DEFAULT_PORT;
+  }
+  const text = String(lastValue(value)).trim();
+  const port = Number(text);
+  if (!/^\d+$/.test(text) || port < 1 || port > 65535) {
+    fail(`Invalid --port "${text}": expected an integer from 1 to 65535`);
+  }
+  return port;
+}
+
+/**
+ * @param {unknown} value raw --host value
+ * @returns {string}
+ */
+function parseHost(value) {
+  if (value === undefined) {
+    return DEFAULT_HOST;
+  }
+  const host = String(lastValue(value)).trim();
+  if (host === "") {
+    fail("Invalid --host: expected an interface name or address");
+  }
+  return host;
+}
+
+/**
+ * @param {unknown} value raw target URL
+ * @returns {URL | null}
+ */
+function parseTargetUrl(value) {
+  if (!value) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(String(value));
+  } catch {
+    fail(
+      `Invalid target URL "${value}": expected an absolute http:// or https:// URL`,
+    );
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    fail(
+      `Invalid target URL "${value}": only http:// and https:// targets are supported`,
+    );
+  }
+  return parsed;
+}
+
+const url = parseTargetUrl(urlArg);
+const appPort = parsePort(argv.port);
+const appHost = parseHost(argv.host);
 
 // Cache parsed denylist patterns to avoid re-parsing on every access
 let cachedDenylist = null;
@@ -141,10 +220,16 @@ function isUrlDenylisted(urlToCheck, patterns) {
 
 module.exports = {
   get APP_HOST() {
-    return argv.host ?? DEFAULT_HOST;
+    return appHost;
   },
   get APP_PORT() {
-    return argv.port ?? DEFAULT_PORT;
+    return appPort;
+  },
+  get LOCAL_PROTOCOL() {
+    return IS_HTTPS ? "https" : "http";
+  },
+  get IS_HTTPS() {
+    return IS_HTTPS;
   },
   get IS_SETUP_HTTPS() {
     return IS_SETUP_HTTPS;

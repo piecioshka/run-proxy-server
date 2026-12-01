@@ -3,12 +3,18 @@ const {
   APP_HOST,
   APP_PORT,
   PROTOCOL,
+  LOCAL_PROTOCOL,
+  IS_HTTPS,
   IS_SETUP_HTTPS,
   IS_CACHE_ENABLED,
   IS_CLEAR_CACHE,
   isUrlDenylisted,
 } = require("./config");
-const { createServer } = require("./createServer");
+const {
+  createServer,
+  getMissingHttpsFiles,
+  CERTS_DIR,
+} = require("./createServer");
 const { proxy, upstreamUrl, rewriteLocation, HOP_BY_HOP } = require("./proxy");
 const { getCached, saveToCache, clearCache } = require("./cache");
 const { setupHttps } = require("./setupHttps");
@@ -246,11 +252,28 @@ function main() {
   }
 
   try {
-    const server = createServer(PROTOCOL)(handleRequest);
+    const server = createServer(LOCAL_PROTOCOL)(handleRequest);
+    server.on("error", (error) => {
+      process.stderr.write(
+        `run-proxy-server: cannot listen on ${APP_HOST}:${APP_PORT}: ${error.message}\n`,
+      );
+      process.exit(1);
+    });
     server.listen(APP_PORT, APP_HOST, () => {
       console.log(
-        `Server was started at ${PROTOCOL}://${APP_HOST}:${APP_PORT}`,
+        `Server was started at ${LOCAL_PROTOCOL}://${APP_HOST}:${APP_PORT}`,
       );
+      // Up to 1.x an https:// target switched the listener to HTTPS. Point
+      // users who set up certificates for that at the explicit flag.
+      if (
+        PROTOCOL === "https" &&
+        !IS_HTTPS &&
+        getMissingHttpsFiles().length === 0
+      ) {
+        console.log(
+          `Serving plain HTTP. Pass --https to use the certificates in ${CERTS_DIR}.`,
+        );
+      }
     });
   } catch (error) {
     if (error && error.code === "HTTPS_CERTS_MISSING") {

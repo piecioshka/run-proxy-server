@@ -18,7 +18,7 @@ Simple CLI tool to run a local HTTP/HTTPS proxy server with built-in caching, po
 
 ## Features
 
-- 🚀 Create a local proxy server (HTTP or HTTPS)
+- 🚀 Create a local proxy server for HTTP or HTTPS targets (served over HTTP, or HTTPS with `--https`)
 - ⚡ Cache proxied responses to avoid redundant network requests
 - 💾 Cache stored in `~/.cache/run-proxy-server`, keyed by a SHA-256 hash of the full URL
 - 🧰 Supports a denylist to exclude specific URLs or patterns from caching
@@ -40,19 +40,9 @@ Or run without installing:
 npx run-proxy-server https://example.com --port 8000
 ```
 
-### One-time HTTPS setup
-
-If you plan to proxy an HTTPS target, run this once first:
-
-```bash
-run-proxy-server --setup-https
-# or
-npx run-proxy-server --setup-https
-```
-
-This creates `key.pem` and `cert.pem` in `$XDG_CONFIG_HOME/run-proxy-server/certs` (falling back to `~/.config/run-proxy-server/certs`). The certificates belong to the user, not to the package, so a global reinstall does not wipe them.
-
 ### HTTP
+
+The proxy listens on plain HTTP by default, whatever the protocol of the target. An `https://` target is fetched over HTTPS, and you talk to the proxy over HTTP:
 
 ```bash
 run-proxy-server https://example.com --port 8000
@@ -66,10 +56,23 @@ curl http://localhost:8000/
 
 ### HTTPS
 
-After the one-time HTTPS setup above, start the proxy pointing to an HTTPS target:
+To serve the proxy itself over HTTPS, generate a local certificate once:
 
 ```bash
-run-proxy-server https://example.com --port 8443
+run-proxy-server --setup-https
+# or
+npx run-proxy-server --setup-https
+```
+
+This creates `key.pem` and `cert.pem` in `$XDG_CONFIG_HOME/run-proxy-server/certs` (falling back to `~/.config/run-proxy-server/certs`). The certificates belong to the user, not to the package, so a global reinstall does not wipe them.
+
+Then start the proxy with `--https` (works for both `http://` and `https://` targets):
+
+```bash
+run-proxy-server https://example.com --port 8443 --https
+
+# -k: the certificate is self-signed
+curl -k https://localhost:8443/
 ```
 
 If you prefer manual certificate creation instead of `--setup-https`, you can run:
@@ -81,19 +84,26 @@ openssl req -x509 -newkey rsa:2048 -keyout ~/.config/run-proxy-server/certs/key.
 
 > **Note:** Browsers will show a security warning for self-signed certificates - this is expected in local development. For production, use a certificate from a trusted CA (e.g. [Let's Encrypt](https://letsencrypt.org/)).
 
+> [!IMPORTANT]
+>
+> **Upgrading from 1.x:** up to 1.2.0 an `https://` target switched the proxy to HTTPS on its own (and failed without certificates). Since 2.0.0 the proxy always listens on HTTP unless you pass `--https`. If you ran `run-proxy-server https://... --port 8443` with certificates from `--setup-https` and connect to `https://localhost:8443`, add `--https` to the command. The proxy prints a reminder when it finds those certificates but runs without `--https`.
+
 ## Options
 
 | Argument/Option | Required | Default | Description |
 | --- | --- | --- | --- |
 | `URL` | yes | - | Target URL to proxy requests to; its path is kept as a base (`http://host/base` maps `/a` to `/base/a`) |
 | `--host` | no | `127.0.0.1` | Interface to listen on (`0.0.0.0` exposes the proxy to the network) |
-| `--port` | no | `8000` | Port for the local proxy server |
+| `--port` | no | `8000` | Port for the local proxy server (integer 1-65535) |
+| `--https` | no | `false` | Serve the proxy over HTTPS with the certificates from `--setup-https`; without it the proxy listens on HTTP |
 | `--denylist` | no | - | Comma-separated URL patterns to exclude from cache |
 | `--no-cache` | no | `false` | Disable cache reads and writes for this process |
 | `--clear-cache` | no | `false` | Remove all cached responses and exit |
 | `--setup-https` | no | `false` | Generate local HTTPS certificates and exit |
 | `-h`, `--help` | no | - | Show usage and exit |
 | `-v`, `--version` | no | - | Show the installed version and exit |
+
+Invalid arguments (a port outside 1-65535, a target that is not an absolute `http://` or `https://` URL) and a port that is already taken end with a one-line message on stderr and exit code 1.
 
 ## Examples
 
@@ -211,7 +221,7 @@ npm run dev -- https://example.com --port 8000
 npm test
 ```
 
-Tests cover cache operations, denylist pattern matching, request handling (cache rules, hop-by-hop headers, binary bodies, 502/504 mapping), target paths, redirects and `Vary` against a local origin, CLI flags and certificate lookup across Node.js 20, 22, and 24.
+Tests cover cache operations, denylist pattern matching, request handling (cache rules, hop-by-hop headers, binary bodies, 502/504 mapping), target paths, redirects and `Vary` against a local origin, an HTTP proxy in front of a self-signed HTTPS origin, `--https`, argument validation, CLI flags and certificate lookup across Node.js 20, 22, and 24.
 
 Format and lint before committing:
 
