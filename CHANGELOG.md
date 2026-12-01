@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. Dates are displayed in UTC.
 
+### [v2.0.0](https://github.com/piecioshka/run-proxy-server/compare/v1.2.0...v2.0.0)
+
+> 1 December 2026
+
+- fix!: serve HTTP locally unless --https is given, validate CLI arguments [`62b1521`](https://github.com/piecioshka/run-proxy-server/commit/62b1521b2b46f36ab01a04135ccd0ce468890eb0)
+- chore: stop tracking tmp/.gitkeep [`119adbf`](https://github.com/piecioshka/run-proxy-server/commit/119adbfef5f4af24eccdffdf4769df49a6675d18)
+
 #### [v1.2.0](https://github.com/piecioshka/run-proxy-server/compare/v1.1.0...v1.2.0)
 
 > 1 December 2026
